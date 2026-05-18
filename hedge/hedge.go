@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/yabanci/flowguard/clock"
 	"github.com/yabanci/flowguard/observer"
 )
 
@@ -18,6 +19,7 @@ type Hedge struct {
 	delay     time.Duration
 	maxHedges int
 	observer  observer.Observer
+	clock     clock.Clock
 }
 
 // Option configures a Hedge.
@@ -30,6 +32,7 @@ func New(delay time.Duration, opts ...Option) *Hedge {
 		delay:     delay,
 		maxHedges: 1,
 		observer:  observer.Noop{},
+		clock:     clock.Real(),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -46,6 +49,13 @@ func WithMaxHedges(n int) Option {
 // WithObserver attaches an observer.
 func WithObserver(o observer.Observer) Option {
 	return func(h *Hedge) { h.observer = o }
+}
+
+// WithClock injects a custom Clock implementation. Tests pass a fake clock
+// to drive the hedge timer deterministically; production callers should
+// not need this.
+func WithClock(c clock.Clock) Option {
+	return func(h *Hedge) { h.clock = c }
 }
 
 // Do runs fn, and if it doesn't complete within the delay, fires additional
@@ -100,7 +110,7 @@ func (h *Hedge) Do(ctx context.Context, fn func(ctx context.Context) error) erro
 				return firstErr
 			}
 
-		case <-time.After(h.delay):
+		case <-h.clock.After(h.delay):
 			if hedgesLaunched < h.maxHedges {
 				hedgesLaunched++
 				h.observer.OnRetry(hedgesLaunched, nil)

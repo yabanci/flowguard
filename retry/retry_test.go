@@ -3,6 +3,7 @@ package retry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +171,43 @@ func TestRetry_ContextCancelledError(t *testing.T) {
 	}
 	if err != context.Canceled {
 		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestRetry_WrappedContextCancelledNotRetried(t *testing.T) {
+	// Regression: pre-v0.3.0 the check used `err == context.Canceled`, so a
+	// wrapped ctx error (fmt.Errorf("op: %w", ctx.Err())) was treated as a
+	// retriable failure and re-fired. errors.Is must unwrap correctly.
+	clk := fakeclock.New(time.Now())
+	r := New(WithMaxRetries(5), WithClock(clk))
+
+	calls := 0
+	err := r.Do(context.Background(), func(ctx context.Context) error {
+		calls++
+		return fmt.Errorf("downstream call: %w", context.Canceled)
+	})
+	if calls != 1 {
+		t.Fatalf("wrapped context.Canceled must not retry, got %d calls", calls)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected wrapped context.Canceled, got %v", err)
+	}
+}
+
+func TestRetry_WrappedDeadlineExceededNotRetried(t *testing.T) {
+	clk := fakeclock.New(time.Now())
+	r := New(WithMaxRetries(5), WithClock(clk))
+
+	calls := 0
+	err := r.Do(context.Background(), func(ctx context.Context) error {
+		calls++
+		return fmt.Errorf("http call: %w", context.DeadlineExceeded)
+	})
+	if calls != 1 {
+		t.Fatalf("wrapped DeadlineExceeded must not retry, got %d calls", calls)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected wrapped DeadlineExceeded, got %v", err)
 	}
 }
 

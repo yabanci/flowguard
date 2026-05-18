@@ -27,8 +27,13 @@ type Bulkhead struct {
 type Option func(*Bulkhead)
 
 // New creates a bulkhead with the given max concurrency.
-// By default, callers wait indefinitely for a slot. Use WithMaxWait to fail fast.
+// maxConcurrent < 1 is clamped to 1 — zero capacity would deadlock acquire().
+// By default, acquire fails fast with ErrFull when no slot is free.
+// Use WithMaxWait to make callers wait up to a bounded duration instead.
 func New(maxConcurrent int, opts ...Option) *Bulkhead {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
 	b := &Bulkhead{
 		sem:      make(chan struct{}, maxConcurrent),
 		observer: observer.Noop{},

@@ -218,15 +218,23 @@ type Observer interface {
 
 ## Benchmarks
 
-Measured on Apple M1, Go 1.21:
+Measured on Apple M1, Go 1.24 (`go test -bench=. -benchmem ./benchmarks/`):
 
-| Benchmark | ns/op | allocs/op |
-|---|---|---|
-| TokenBucket.Allow | ~60 | 0 |
-| CircuitBreaker.Do | ~100 | 0 |
-| Policy.Do (full stack) | ~165 | 0 |
-| RateLimiter (parallel) | ~162 | 0 |
-| SlidingWindow.Allow | ~50 | 0 |
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| TokenBucket.Allow | ~61 | 0 | 0 |
+| SlidingWindow.Allow | ~51 | 0 | 0 |
+| CircuitBreaker.Do | ~102 | 0 | 0 |
+| AdaptiveCB.Do | ~103 | 0 | 0 |
+| Bulkhead.Do | ~85 | 0 | 0 |
+| LoadShedder.Do | ~72 | 0 | 0 |
+| RateLimiter (parallel) | ~171 | 0 | 0 |
+| CircuitBreaker (parallel) | ~216 | 0 | 0 |
+| Policy.Do (full stack) | ~211 | 56 | 3 |
+
+Individual primitives are zero-alloc on the hot path. `Policy.Do` allocates
+three small closures to compose the wrappers; if you only need one or two
+primitives, use them directly to skip the allocations.
 
 ## Design Decisions
 
