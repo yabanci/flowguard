@@ -66,8 +66,10 @@ func WithExponentialBackoff(base time.Duration) Option {
 	}
 }
 
-// WithJitter sets the jitter factor (0.0 to 1.0). Uses Full Jitter:
-// sleep = random_between(0, min(cap, base * 2^attempt)).
+// WithJitter sets the jitter factor (0.0 to 1.0). Spreads the computed delay
+// symmetrically: actual_sleep = delay ± rand(0, j*delay). At j=0 the delay is
+// exact; at j=1 it can collapse to ~0 or stretch to ~2*delay. This is
+// equal-jitter (a.k.a. "decorrelated"), not AWS Full Jitter.
 func WithJitter(j float64) Option {
 	return func(r *Retry) { r.jitter = j }
 }
@@ -141,7 +143,7 @@ func (r *Retry) Do(ctx context.Context, fn func(ctx context.Context) error) erro
 			return err
 		}
 
-		if err == context.Canceled || err == context.DeadlineExceeded {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
 

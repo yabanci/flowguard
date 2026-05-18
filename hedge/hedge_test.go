@@ -6,7 +6,43 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yabanci/flowguard/internal/fakeclock"
 )
+
+func TestHedge_WithClockFiresHedgeOnFakeAdvance(t *testing.T) {
+	// Regression for v0.3.0: hedge timer must be driven by the injected
+	// clock.Clock, not time.After. Without WithClock, this test would hang
+	// for 10 seconds on the real clock — instead the fake clock fires the
+	// hedge channel immediately, second goroutine succeeds.
+	clk := fakeclock.New(time.Now())
+	h := New(10*time.Second, WithClock(clk), WithMaxHedges(1))
+
+	var calls atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		done <- h.Do(context.Background(), func(ctx context.Context) error {
+			n := calls.Add(1)
+			if n == 1 {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		})
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("expected hedge success, got %v", err)
+		}
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("expected 2 calls (primary + hedge), got %d", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("hedge timer never fired — WithClock not plumbed")
+	}
+}
 
 func TestHedge_FastPrimary(t *testing.T) {
 	h := New(100 * time.Millisecond)

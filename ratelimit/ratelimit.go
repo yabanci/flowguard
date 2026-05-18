@@ -261,7 +261,9 @@ func (l *Limiter) advanceBuckets() {
 			l.buckets[i] = 0
 		}
 		l.bucketIdx = 0
-		l.bucketStart = now
+		// Align to a bucket boundary so sub-bucket drift doesn't accumulate
+		// over long-running limiters. Truncate to the bucketWidth grid.
+		l.bucketStart = now.Truncate(l.bucketWidth)
 		return
 	}
 

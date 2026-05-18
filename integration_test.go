@@ -611,22 +611,33 @@ func TestEdge_HedgeZeroDelay(t *testing.T) {
 }
 
 func TestEdge_BulkheadZeroConcurrency(t *testing.T) {
-	// this panics because make(chan struct{}, 0) is unbuffered
-	// but we should handle it gracefully
-	defer func() {
-		if r := recover(); r != nil {
-			t.Logf("panicked with: %v (this is expected for 0 concurrency)", r)
-		}
+	// New(0) is clamped to capacity 1 so the public API never deadlocks on a
+	// caller-mistake input. The first Do acquires the lone slot; a second
+	// concurrent Do should be rejected with ErrFull when WithMaxWait(0).
+	b := bulkhead.New(0, bulkhead.WithMaxWait(0))
+
+	hold := make(chan struct{})
+	released := make(chan struct{})
+	go func() {
+		_ = b.Do(context.Background(), func(ctx context.Context) error {
+			<-hold
+			return nil
+		})
+		close(released)
 	}()
 
-	b := bulkhead.New(0, bulkhead.WithMaxWait(0))
-	err := b.Do(context.Background(), func(ctx context.Context) error {
-		return nil
-	})
-	// should be rejected since no slots
-	if !errors.Is(err, bulkhead.ErrFull) {
-		t.Logf("got: %v (may also panic, which is fine for invalid input)", err)
+	// Wait until the first Do has taken the slot.
+	for b.ActiveCount() == 0 {
+		time.Sleep(time.Millisecond)
 	}
+
+	err := b.Do(context.Background(), func(ctx context.Context) error { return nil })
+	if !errors.Is(err, bulkhead.ErrFull) {
+		t.Fatalf("expected ErrFull when slot occupied, got: %v", err)
+	}
+
+	close(hold)
+	<-released
 }
 
 func TestEdge_StateString(t *testing.T) {

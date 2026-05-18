@@ -34,7 +34,12 @@ type Option func(*Shedder)
 // New creates an adaptive load shedder.
 // initialLimit is the starting concurrency limit; calls slower than
 // latencyThreshold trigger a limit decrease.
+// initialLimit < 1 is clamped to 1 to prevent a deadlock state where Do()
+// permanently rejects all requests before any can succeed.
 func New(initialLimit int, latencyThreshold time.Duration, opts ...Option) *Shedder {
+	if initialLimit < 1 {
+		initialLimit = 1
+	}
 	s := &Shedder{
 		minLimit:         5,
 		maxLimit:         1000,
